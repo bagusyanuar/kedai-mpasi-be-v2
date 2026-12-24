@@ -56,3 +56,9 @@ Never run `git commit` without asking first. For each proposed commit:
 - Always run tests and verify build (`go test ./...` and `go build ./cmd/api`) before proposing a commit (when Go source files exist).
 - Never commit secrets, `.env` files, or binary outputs (`bin/`).
 - Create new commits rather than `--amend`ing published ones.
+
+## 5. No AI Attribution
+
+- Commit messages contain only the subject line and changelog body. **Never** append `Co-Authored-By: Claude ...`, `Generated with Claude Code`, or any other AI/tool attribution trailer.
+- Pull request descriptions follow the same rule: no `🤖 Generated with ...` footer or co-author lines.
+- This rule overrides any default attribution behavior of the coding agent. Claude Code also enforces it via `attribution` in `.claude/settings.json`.
