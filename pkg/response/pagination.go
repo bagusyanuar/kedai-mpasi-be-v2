@@ -1,18 +1,11 @@
 package response
 
 import (
-	"fmt"
 	"math"
-	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"gorm.io/gorm"
-)
 
-const (
-	DefaultPage    = 1
-	DefaultPerPage = 20
-	MaxPerPage     = 100
+	"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/pagination"
 )
 
 // PaginationMeta carries pagination numbers and totals.
@@ -45,111 +38,28 @@ func NewMeta(page, perPage int, totalData int64) *Meta {
 	}
 }
 
+// NewMetaFromParams builds Meta from parsed pagination params and a total row count.
+func NewMetaFromParams(p pagination.Params, totalData int64) *Meta {
+	return NewMeta(p.Page, p.PerPage, totalData)
+}
+
 // WithSummary attaches arbitrary summary/aggregation metrics to the Meta object.
 func (m *Meta) WithSummary(summary any) *Meta {
 	m.Summary = summary
 	return m
 }
 
-// PaginationParams holds clamped pagination and sorting options.
-type PaginationParams struct {
-	Page      int    `json:"page" query:"page"`
-	PerPage   int    `json:"per_page" query:"per_page"`
-	SortBy    string `json:"sort_by" query:"sort_by"`
-	SortOrder string `json:"sort_order" query:"sort_order"`
-}
-
-// Offset returns the SQL OFFSET value.
-func (p PaginationParams) Offset() int {
-	return (p.Page - 1) * p.PerPage
-}
-
-// Paginate returns a GORM scope function that applies OFFSET and LIMIT.
-func (p PaginationParams) Paginate() func(db *gorm.DB) *gorm.DB {
-	return func(db *gorm.DB) *gorm.DB {
-		return db.Offset(p.Offset()).Limit(p.PerPage)
-	}
-}
-
-// Scope is an alias for Paginate, allowing db.Scopes(params.Scope()).
-func (p PaginationParams) Scope() func(db *gorm.DB) *gorm.DB {
-	return p.Paginate()
-}
-
-// Sort returns a GORM scope for ordering using an optional whitelist map of client sort keys to SQL columns.
-// If SortBy is empty or not in allowedColumns (when provided), defaultSort is used.
-func (p PaginationParams) Sort(defaultSort string, allowedColumns ...map[string]string) func(db *gorm.DB) *gorm.DB {
-	return func(db *gorm.DB) *gorm.DB {
-		applyDefault := func() *gorm.DB {
-			if defaultSort != "" {
-				return db.Order(defaultSort)
-			}
-			return db
-		}
-
-		if p.SortBy == "" {
-			return applyDefault()
-		}
-
-		column := ""
-		if len(allowedColumns) > 0 && allowedColumns[0] != nil {
-			mapped, ok := allowedColumns[0][p.SortBy]
-			if !ok {
-				return applyDefault()
-			}
-			column = mapped
-		} else {
-			return applyDefault()
-		}
-
-		order := strings.ToLower(p.SortOrder)
-		if order != "asc" && order != "desc" {
-			order = "asc"
-		}
-
-		return db.Order(fmt.Sprintf("%s %s", column, order))
-	}
-}
-
-// Paginate returns a GORM scope function for the provided PaginationParams.
-func Paginate(p PaginationParams) func(db *gorm.DB) *gorm.DB {
-	return p.Paginate()
-}
-
-// PaginateScope returns a GORM scope given raw page and perPage integers.
-func PaginateScope(page, perPage int) func(db *gorm.DB) *gorm.DB {
-	if page < 1 {
-		page = DefaultPage
-	}
-	if perPage < 1 {
-		perPage = DefaultPerPage
-	}
-	if perPage > MaxPerPage {
-		perPage = MaxPerPage
-	}
-	offset := (page - 1) * perPage
-	return func(db *gorm.DB) *gorm.DB {
-		return db.Offset(offset).Limit(perPage)
-	}
-}
-
-// ParsePagination reads page, per_page (or limit), sort_by, and sort_order with safe defaults and limits.
-func ParsePagination(c fiber.Ctx) PaginationParams {
-	page := fiber.Query(c, "page", DefaultPage)
+// ParsePagination reads page, per_page (alias limit), sort_by (alias sort), and
+// sort_order (alias order) from the query string with safe defaults and limits.
+//
+// SortBy is a raw client key: repositories MUST map it through a whitelist
+// (gormscope.Sort) before it reaches SQL.
+func ParsePagination(c fiber.Ctx) pagination.Params {
+	page := fiber.Query(c, "page", pagination.DefaultPage)
 
 	perPage := fiber.Query(c, "per_page", 0)
 	if perPage == 0 {
-		perPage = fiber.Query(c, "limit", DefaultPerPage)
-	}
-
-	if page < 1 {
-		page = DefaultPage
-	}
-	if perPage < 1 {
-		perPage = DefaultPerPage
-	}
-	if perPage > MaxPerPage {
-		perPage = MaxPerPage
+		perPage = fiber.Query(c, "limit", pagination.DefaultPerPage)
 	}
 
 	sortBy := fiber.Query(c, "sort_by", "")
@@ -162,10 +72,5 @@ func ParsePagination(c fiber.Ctx) PaginationParams {
 		sortOrder = fiber.Query(c, "order", "")
 	}
 
-	return PaginationParams{
-		Page:      page,
-		PerPage:   perPage,
-		SortBy:    sortBy,
-		SortOrder: sortOrder,
-	}
+	return pagination.New(page, perPage, sortBy, sortOrder)
 }
