@@ -16,8 +16,8 @@ Inventory of domains derived from `../kedai-mpasi-be-legacy/routes/api.php`, `ro
 | :--- | :--- | :--- | :--- |
 | App Entrypoint & Graceful Shutdown | `cmd/api/main.go` | Done | Viper config, Zap logger, Fiber v3 lifecycle |
 | Config & Bootstrap DI | `internal/config/`, `internal/bootstrap/` | Done | PostgreSQL GORM connection, CORS, Recover, Rate Limiter |
-| Shared Packages | `pkg/` | Done | `response`, `validator`, `trx`, `gormscope`, `ptr`, `contextutil`, `strutil`, `jwt`, `password`, `money`, `logger`, `limiter` |
-| Auth & RBAC Middlewares | `internal/middleware/` | Done | `Auth`, `RequireRoles` (`DEVELOPER` bypass) |
+| Shared Packages | `pkg/` | Done | `response`, `pagination`, `validator`, `trx`, `gormscope`, `ptr`, `contextutil`, `strutil`, `jwt`, `password`, `money`, `logger`, `limiter` |
+| Auth & RBAC Middlewares | `internal/middleware/` | Done | `Auth`, `RequireRoles` (`developer` bypass, case-insensitive) |
 | Health Probes | `internal/modules/health/` | Done | `/health`, `/health/live`, `/health/ready` |
 
 ### Phase 1: Auth, Users & Access Control

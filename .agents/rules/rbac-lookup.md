@@ -21,12 +21,14 @@ This document governs the Role-Based Access Control (RBAC) architecture and ligh
 
 | Role | Access Scope | Typical Responsibilities |
 | :--- | :--- | :--- |
-| **`DEVELOPER`** | System / Bypass | Platform maintenance and full technical access (hidden from UI lookup). |
-| **`ADMIN`** | Backoffice | Full catalog, inventory, material inventory, order approval/delivery, discounts, resellers, agents, users & roles. |
-| **`RESELLER`** | Reseller Portal | Pre-order placement, reseller shipment & payment management. |
-| **`MEMBER`** | Customer Storefront | Profile & addresses, cart, checkout/orders, shipment & payment confirmation. |
+| **`developer`** | System / Bypass | Platform maintenance and full technical access (hidden from UI lookup). |
+| **`admin`** | Backoffice | Full catalog, inventory, material inventory, order approval/delivery, discounts, resellers, agents, users & roles. |
+| **`reseller`** | Reseller Portal | Pre-order placement, reseller shipment & payment management. |
+| **`member`** | Customer Storefront | Profile & addresses, cart, checkout/orders, shipment & payment confirmation. |
 
-*(Fine-grained backoffice permissions can be layered via `roles` and `permissions` tables, preserving compatibility with the legacy RBAC model).*
+Role values are stored and compared **lowercase** (matching legacy `role:member` / `role:reseller`). `middleware.RequireRoles` compares case-insensitively and lets `developer` bypass every guard.
+
+*(Fine-grained backoffice permissions can be layered via `roles` and `permissions` tables, preserving compatibility with the legacy RBAC model. `middleware.RequirePermission` does not exist yet; it is planned with the `role` module).*
 
 ---
 
@@ -68,7 +70,7 @@ productGroup.Get("/lookup", h.GetLookup) // Dead route, never reached
 
 ## 5. Architectural Layer Separation for Lookups
 
-1. **Domain Layer**: Define minimal lookup struct (e.g., `CategoryLookup`) and `GetLookup(ctx context.Context, filter Filter, params response.PaginationParams) ([]*Lookup, int64, error)`.
+1. **Domain Layer**: Define minimal lookup struct (e.g., `CategoryLookup`) and `GetLookup(ctx context.Context, filter Filter, params pagination.Params) ([]*Lookup, int64, error)` (`pkg/pagination`, never `pkg/response`).
 2. **Infrastructure Layer**: Execute selective projection (`.Select("id", "name", "slug")`) with active status filter.
 3. **Usecase Layer**: Apply any scope/role filtering and return clean summary DTOs.
 4. **Delivery Layer**: Protect admin/backoffice lookups with `middleware.Auth(jwtManager)`; keep public catalog lookups explicitly scoped.

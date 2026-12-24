@@ -32,7 +32,7 @@ Use a *Domain/Feature* based structure to keep the codebase modular:
 │           ├── usecase             # Layer 2: Application Business Rules & DTOs
 │           ├── infrastructure      # Layer 3: GORM implementation, External APIs
 │           └── delivery            # Layer 4: Fiber HTTP Handlers, Routes
-├── pkg                             # Global helpers/utilities (response, validator, trx, money, etc.)
+├── pkg                             # Global helpers/utilities (pagination, response, validator, trx, money, etc.)
 └── migrations                      # Raw SQL up/down migrations (PostgreSQL)
 ```
 
@@ -48,6 +48,7 @@ The heart of the application. Contains pure business entities and contracts (int
 *   **FORBIDDEN** to import `github.com/gofiber/fiber/v3` or `gorm.io/gorm` in this layer.
 *   **Must** only contain pure Golang `struct`s (Entities), standard data types, and domain-level errors.
 *   Declare **Repository Interfaces** (DB Contracts) here.
+*   **Allowed `pkg/` imports** (dependency-free value packages only): `pkg/pagination` (`pagination.Params`), `pkg/money` (`money.Money`), `pkg/ptr`. **FORBIDDEN**: `pkg/response`, `pkg/gormscope`, `pkg/trx`, `pkg/contextutil` (they import Fiber or GORM).
 
 ## 4. Layer 2: Usecase / Application
 
@@ -87,6 +88,10 @@ The outermost layer that interacts directly with clients via HTTP.
     4. Map Domain/Usecase errors to HTTP status codes.
     5. Return JSON using `pkg/response`.
 *   **FORBIDDEN** to place business logic or database queries here!
+
+**Route Registration Pattern:**
+*   Handler constructors take only usecase dependencies: `NewProductHandler(uc *usecase.ProductUsecase) *ProductHandler`.
+*   Routes live in `delivery/<module>_routes.go` as `RegisterRoutes(router fiber.Router, h *ProductHandler, authMw fiber.Handler)`, called from `internal/bootstrap`. Middlewares (auth, role guards) are attached there, never inside handler methods.
 
 ## 7. Cross-Module Composition (No Cross-Module GORM Associations)
 

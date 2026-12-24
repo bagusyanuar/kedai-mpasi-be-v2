@@ -1,14 +1,28 @@
 package money
 
 import (
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 )
+
+// DefaultCurrency is the currency assumed when none is stored (JSON numbers, BIGINT columns).
+const DefaultCurrency = "IDR"
 
 // Money is a value object representing monetary amounts.
 // It stores amounts in the smallest currency unit (e.g., Rupiah)
 // to avoid floating-point precision issues.
+//
+// Serialization: JSON encodes Money as a plain integer amount (e.g. 25000) and
+// database/sql persists it as BIGINT. Neither carries the currency, so decoding
+// always yields DefaultCurrency (IDR). Store the currency in its own column if
+// multi-currency support is ever required.
+//
+// Rounding: MultiplyDecimal and Percentage round half away from zero (math.Round)
+// to the nearest smallest currency unit.
 type Money struct {
 	amount   int64
 	currency string
@@ -17,6 +31,7 @@ type Money struct {
 var (
 	ErrNegativeAmount   = errors.New("money: amount cannot be negative")
 	ErrCurrencyMismatch = errors.New("money: currency mismatch")
+	ErrInvalidScanType  = errors.New("money: unsupported scan source type")
 )
 
 // New creates a new Money value object.
@@ -25,7 +40,7 @@ func New(amount int64, currency string) (Money, error) {
 		return Money{}, ErrNegativeAmount
 	}
 	if currency == "" {
-		currency = "IDR"
+		currency = DefaultCurrency
 	}
 	return Money{amount: amount, currency: currency}, nil
 }
@@ -41,13 +56,13 @@ func MustNew(amount int64, currency string) Money {
 
 // IDR is a convenience constructor for Indonesian Rupiah.
 func IDR(amount int64) Money {
-	return MustNew(amount, "IDR")
+	return MustNew(amount, DefaultCurrency)
 }
 
 // Zero returns a zero-value Money in the given currency.
 func Zero(currency string) Money {
 	if currency == "" {
-		currency = "IDR"
+		currency = DefaultCurrency
 	}
 	return Money{amount: 0, currency: currency}
 }
@@ -138,4 +153,65 @@ func (m Money) FormatIDR() string {
 		result = append(result, byte(ch))
 	}
 	return fmt.Sprintf("Rp %s", string(result))
+}
+
+// MarshalJSON encodes Money as its integer amount in the smallest currency unit.
+func (m Money) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.amount)
+}
+
+// UnmarshalJSON decodes an integer amount into DefaultCurrency Money.
+// Fractional or negative amounts are rejected.
+func (m *Money) UnmarshalJSON(data []byte) error {
+	var amount int64
+	if err := json.Unmarshal(data, &amount); err != nil {
+		return fmt.Errorf("money: amount must be an integer: %w", err)
+	}
+	parsed, err := New(amount, DefaultCurrency)
+	if err != nil {
+		return err
+	}
+	*m = parsed
+	return nil
+}
+
+// Value implements driver.Valuer, persisting the amount as BIGINT.
+func (m Money) Value() (driver.Value, error) {
+	return m.amount, nil
+}
+
+// Scan implements sql.Scanner, reading a BIGINT amount into DefaultCurrency Money.
+// A NULL column yields zero Money; use *Money for nullable columns that must stay nil.
+func (m *Money) Scan(src any) error {
+	var amount int64
+	switch v := src.(type) {
+	case nil:
+		*m = Zero(DefaultCurrency)
+		return nil
+	case int64:
+		amount = v
+	case int32:
+		amount = int64(v)
+	case []byte:
+		parsed, err := strconv.ParseInt(string(v), 10, 64)
+		if err != nil {
+			return fmt.Errorf("money: parse %q: %w", v, err)
+		}
+		amount = parsed
+	case string:
+		parsed, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return fmt.Errorf("money: parse %q: %w", v, err)
+		}
+		amount = parsed
+	default:
+		return fmt.Errorf("%w: %T", ErrInvalidScanType, src)
+	}
+
+	parsed, err := New(amount, DefaultCurrency)
+	if err != nil {
+		return err
+	}
+	*m = parsed
+	return nil
 }
