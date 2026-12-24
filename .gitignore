@@ -27,3 +27,6 @@ Thumbs.db
 
 # Graphify
 graphify-out/
+
+# Claude Code (personal settings)
+.claude/settings.local.json
