@@ -36,7 +36,7 @@ import (
 
     "github.com/bagusyanuar/kedai-mpasi-be-v2/internal/modules/user/domain"
     "github.com/bagusyanuar/kedai-mpasi-be-v2/internal/modules/user/usecase"
-    "github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/response"
+    "github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/pagination"
     "github.com/stretchr/testify/assert"
     "go.uber.org/zap"
 )
@@ -72,7 +72,7 @@ func (m *mockUserRepository) GetByIDs(ctx context.Context, ids []string) ([]*dom
     return nil, nil
 }
 
-func (m *mockUserRepository) List(ctx context.Context, params response.PaginationParams) ([]*domain.User, int64, error) {
+func (m *mockUserRepository) List(ctx context.Context, filter domain.UserFilter, params pagination.Params) ([]*domain.User, int64, error) {
     return nil, 0, nil
 }
 
@@ -126,7 +126,7 @@ func TestUserUsecase_Register(t *testing.T) {
                     return &domain.User{ID: "user-123", Email: email}, nil
                 }
             },
-            expectedErr: domain.ErrEmailAlreadyInUse,
+            expectedErr: domain.ErrEmailAlreadyExists,
         },
     }
 

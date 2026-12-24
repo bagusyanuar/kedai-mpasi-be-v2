@@ -22,7 +22,7 @@ Kedai MPASI Backend v2 is a Go rewrite of the legacy Laravel application (`../ke
 │           ├── usecase             # Layer 2: Application Business Rules & DTOs
 │           ├── infrastructure      # Layer 3: GORM implementation, External APIs
 │           └── delivery            # Layer 4: Fiber HTTP Handlers & Routes
-├── pkg                             # Standardized shared utilities (ptr, validator, response, jwt, money, trx, etc.)
+├── pkg                             # Standardized shared utilities (ptr, pagination, validator, response, jwt, money, trx, etc.)
 └── migrations                      # Raw SQL up/down migrations (PostgreSQL)
 ```
 

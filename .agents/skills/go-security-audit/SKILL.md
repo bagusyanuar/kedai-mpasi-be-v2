@@ -26,20 +26,15 @@ This skill provides security guidelines, defensive patterns, and an audit checkl
   ```
 
 ### 1.2 Dynamic `ORDER BY` Whitelisting
-* GORM does not parameterize `.Order(...)` clauses. Always validate sort keys against a strict whitelist:
+* GORM does not parameterize `.Order(...)` clauses. Always map client sort keys through a strict whitelist with `gormscope.Sort`; never pass `sort_by` into `.Order(...)` directly:
   ```go
-  var allowedSorts = map[string]string{
-      "name":        "name ASC",
-      "-name":       "name DESC",
-      "created_at":  "created_at ASC",
-      "-created_at": "created_at DESC",
+  var allowedSorts = map[string]string{ // client key -> trusted SQL column
+      "name":       "name",
+      "created_at": "created_at",
   }
 
-  sortBy := "created_at DESC"
-  if order, ok := allowedSorts[c.Query("sort")]; ok {
-      sortBy = order
-  }
-  db.Order(sortBy)
+  // params from response.ParsePagination(c): sort_by + sort_order (asc|desc)
+  db.Scopes(gormscope.Sort(params, "created_at DESC", allowedSorts))
   ```
 
 ---
@@ -62,7 +57,7 @@ This skill provides security guidelines, defensive patterns, and an audit checkl
 
 ## 4. Middleware & Network Defense
 
-* Apply rate limiting (`limiter.New(...)`) on `/auth/login`, `/auth/register`, `/auth/request-reset-password`, and `/auth/reset-password`.
+* Apply brute-force lockout (`limiter.NewMemoryRateLimiter()` via the `limiter.RateLimiter` interface, see `go-pkg-utils` §11) and per-IP throttling (Fiber `middleware/limiter`) on `/auth/login`, `/auth/register`, `/auth/request-reset-password`, and `/auth/reset-password`.
 * Never use `AllowOrigins: "*"` in production when `AllowCredentials: true` is enabled.
 
 ---

@@ -22,4 +22,5 @@ Guidelines for JWT authentication, refresh token handling, password hashing, and
 ## 2. Route Protection & Authorization Middleware
 *   Use `middleware.Auth(jwtManager)` to protect authenticated endpoints (`/api/v1/profile`, `/api/v1/orders`, `/api/v1/reseller/...`, `/api/v1/admin/...`).
 *   Retrieve authenticated user metadata cleanly via `pkg/contextutil` (`contextutil.GetUserID(c)`, `contextutil.GetUserEmail(c)`, `contextutil.GetUserRole(c)`).
-*   Enforce role and permission guards (`middleware.RequireRoles(...)` / `middleware.RequirePermission(...)`) separating public catalog routes, `member` routes, `reseller` routes, and `admin` backoffice routes.
+*   Enforce role guards with `middleware.RequireRoles(...)` separating public catalog routes, `member` routes, `reseller` routes, and `admin` backoffice routes. Role values are lowercase (`developer`, `admin`, `reseller`, `member`); matching is case-insensitive and `developer` bypasses all role guards.
+*   **Not yet implemented**: `middleware.RequirePermission(...)` (fine-grained permissions). It is planned together with the `role` module (Phase 1). Do not reference it in code until it exists in `internal/middleware/`.

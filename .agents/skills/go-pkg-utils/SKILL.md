@@ -2,7 +2,7 @@
 name: go-pkg-utils
 description: >-
   Reference guide and recipes for using this codebase's shared utilities in pkg/
-  (ptr, contextutil, gormscope, trx, strutil, response, validator, jwt, logger, password, money, limiter).
+  (ptr, contextutil, pagination, gormscope, trx, strutil, response, validator, jwt, logger, password, money, limiter).
   Use whenever writing handlers, usecases, repositories, or data transformations.
 ---
 
@@ -81,9 +81,14 @@ Import: `"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/gormscope"`
 Build clean, composable, and SQL-injection-safe GORM queries without messy `if` blocks:
 
 ```go
-func (r *productRepository) List(ctx context.Context, filter ProductFilter, params response.PaginationParams) ([]*ProductModel, int64, error) {
-    var total int64
-    baseQuery := r.getDB(ctx).Model(&ProductModel{}).
+var productSortColumns = map[string]string{ // client key -> trusted SQL column
+    "name":   "name",
+    "price":  "price",
+    "newest": "created_at",
+}
+
+func (r *productRepository) List(ctx context.Context, filter domain.ProductFilter, params pagination.Params) ([]*domain.Product, int64, error) {
+    base := r.getDB(ctx).Model(&ProductModel{}).
         Scopes(
             gormscope.FilterLike("name", filter.Search),
             gormscope.FilterExact("category_id", filter.CategoryID),
@@ -92,18 +97,44 @@ func (r *productRepository) List(ctx context.Context, filter ProductFilter, para
             gormscope.FilterActive(), // is_active = true
         )
 
-    if err := baseQuery.Count(&total).Error; err != nil {
-        return nil, 0, err
+    var total int64
+    if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+        return nil, 0, fmt.Errorf("count products: %w", err)
     }
 
-    var models []*ProductModel
-    err := baseQuery.
+    var models []ProductModel
+    err := base.Session(&gorm.Session{}).
         Select("id", "name", "slug", "price", "is_active", "created_at").
-        Scopes(params.Paginate(), params.Sort("created_at DESC")).
+        Scopes(
+            gormscope.Sort(params, "created_at DESC", productSortColumns),
+            gormscope.Paginate(params),
+        ).
         Find(&models).Error
+    if err != nil {
+        return nil, 0, fmt.Errorf("list products: %w", err)
+    }
 
-    return models, total, err
+    products := make([]*domain.Product, 0, len(models))
+    for i := range models {
+        products = append(products, models[i].ToDomain())
+    }
+    return products, total, nil
 }
+```
+
+*   `base.Session(&gorm.Session{})` gives `Count` and `Find` independent statements so count state never leaks into the page query.
+*   `gormscope.Sort` ignores any `sort_by` key missing from the whitelist and falls back to the default order.
+
+### 3.1 Pagination Params (`pkg/pagination`)
+
+Import: `"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/pagination"`
+
+Framework-free value type, safe to use in `domain/` repository interfaces:
+```go
+params := pagination.New(page, perPage, sortBy, sortOrder) // clamps page>=1, 1<=per_page<=100
+params.Offset()  // SQL OFFSET
+params.Limit()   // SQL LIMIT
+pagination.Default() // page 1, per_page 20
 ```
 
 ---
@@ -177,10 +208,10 @@ Import: `"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/response"`
 // Single resource
 return response.Success(c, fiber.StatusOK, "user profile fetched", user)
 
-// Paginated list
+// Paginated list (ParsePagination returns pagination.Params)
 params := response.ParsePagination(c)
-users, total, err := uc.List(c.Context(), params)
-meta := response.NewMeta(params.Page, params.PerPage, total)
+users, total, err := uc.List(c.Context(), filter, params)
+meta := response.NewMetaFromParams(params, total)
 return response.SuccessWithMeta(c, fiber.StatusOK, "", users, meta)
 
 // Business error
@@ -242,10 +273,14 @@ Import: `"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/money"`
 
 ```go
 price := money.IDR(50000)
-discount := price.Percentage(10.0)
-total, err := price.Subtract(discount)
-rawInt := total.Amount() // Persist in BIGINT column
+discount := price.Percentage(10.0)   // rounds half away from zero to whole Rupiah
+total, err := price.Subtract(discount) // ErrNegativeAmount if result < 0
+rawInt := total.Amount()
 ```
+
+*   **JSON**: encodes as a plain integer (`{"price": 45000}`); decoding rejects fractions and negatives.
+*   **Database**: implements `sql.Scanner` / `driver.Valuer`, so GORM models can declare ``Price money.Money `gorm:"column:price;type:bigint;not null"` ``. Use `*money.Money` for nullable columns.
+*   Currency is not serialized; decoded values are always `money.DefaultCurrency` (`IDR`).
 
 ---
 
@@ -253,4 +288,31 @@ rawInt := total.Amount() // Persist in BIGINT column
 
 Import: `"github.com/bagusyanuar/kedai-mpasi-be-v2/pkg/limiter"`
 
-Protect `/auth/login`, `/auth/register`, and `/auth/request-reset-password` from brute-force abuse.
+Brute-force **lockout** after repeated failures (not a per-request throttle). Protect `/auth/login`, `/auth/register`, and `/auth/request-reset-password`:
+
+```go
+var lim limiter.RateLimiter = limiter.NewMemoryRateLimiter() // in-memory: single instance only
+
+key := "login:" + strings.ToLower(req.Email)
+locked, until, err := lim.CheckLockout(ctx, key)
+if err != nil {
+    return nil, fmt.Errorf("check lockout: %w", err)
+}
+if locked {
+    return nil, fmt.Errorf("%w until %s", domain.ErrTooManyAttempts, until.Format(time.RFC3339))
+}
+
+if err := password.Compare(user.PasswordHash, req.Password); err != nil {
+    // 5 attempts, then lock for 15 minutes
+    if _, _, _, lerr := lim.RecordFailedAttempt(ctx, key, 5, 15*time.Minute); lerr != nil {
+        uc.log.Warn("record failed login attempt", zap.Error(lerr))
+    }
+    return nil, domain.ErrInvalidCredentials
+}
+if err := lim.Reset(ctx, key); err != nil {
+    uc.log.Warn("reset login attempts", zap.Error(err))
+}
+```
+
+*   Depend on the `limiter.RateLimiter` interface so a Redis implementation can replace the in-memory one for multi-instance deployments.
+*   For per-IP request throttling, use Fiber's `github.com/gofiber/fiber/v3/middleware/limiter` in route registration.

@@ -11,8 +11,8 @@ Proper error handling is critical for security, observability, and client reliab
 *   **Custom Sentinel Errors**: Define sentinel errors in `domain/errors.go` or `usecase/`:
     ```go
     var (
-        ErrUserNotFound     = errors.New("user not found")
-        ErrEmailAlreadyUsed = errors.New("email already in use")
+        ErrUserNotFound       = errors.New("user not found")
+        ErrEmailAlreadyExists = errors.New("email already exists")
     )
     ```
 *   **Zero HTTP Coupling**: The Domain and Usecase layers must **never** reference HTTP status codes or Fiber packages. Return plain Go `error`.
@@ -33,7 +33,7 @@ Proper error handling is critical for security, observability, and client reliab
     if errors.Is(err, domain.ErrUserNotFound) {
         return response.Fail(c, fiber.StatusNotFound, "USER_NOT_FOUND", err.Error())
     }
-    if errors.Is(err, domain.ErrEmailAlreadyUsed) {
+    if errors.Is(err, domain.ErrEmailAlreadyExists) {
         return response.Fail(c, fiber.StatusConflict, "EMAIL_ALREADY_EXISTS", err.Error())
     }
     return response.Fail(c, fiber.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "internal server error")

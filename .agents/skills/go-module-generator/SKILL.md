@@ -17,18 +17,18 @@ When asked to generate or scaffold a new module (e.g. `product`, `order`, `categ
 ### 1. Layer 1: Domain (`internal/modules/<domain>/domain/`)
 Create `<entity>.go` and `errors.go`:
 - Define Entity struct with UUID `id`, fields, and audit timestamps (`created_at`, `updated_at`, `deleted_at` where soft-delete applies).
-  - For currency/prices: store as `money.Money` (`pkg/money`) or `int64` Rupiah/minor units, persisted as `BIGINT`.
+  - For currency/prices: use `money.Money` (`pkg/money`), persisted as `BIGINT` (it implements JSON, `sql.Scanner`, and `driver.Valuer`).
   - For statuses/types: use typed `string` constants in `domain/` rather than PostgreSQL `ENUM` types.
 - Define constructor `New<Entity>(...) *<Entity>` generating UUID v4 via `uuid.NewString()`.
 - Define `Repository` interface declaring methods:
   - `GetByID(ctx context.Context, id string) (*<Entity>, error)`
   - `GetByIDs(ctx context.Context, ids []string) ([]*<Entity>, error)`
-  - `List(ctx context.Context, params response.PaginationParams) ([]*<Entity>, int64, error)`
+  - `List(ctx context.Context, filter <Entity>Filter, params pagination.Params) ([]*<Entity>, int64, error)` (`pkg/pagination`, never `pkg/response`)
   - `Create(ctx context.Context, entity *<Entity>) error`
   - `Update(ctx context.Context, entity *<Entity>) error`
   - `Delete(ctx context.Context, id string) error`
 - Define sentinel errors in `errors.go`: `var Err<Entity>NotFound = errors.New("<entity> not found")`.
-- **FORBIDDEN:** Do NOT import `github.com/gofiber/fiber/v3` or `gorm.io/gorm` in domain!
+- **FORBIDDEN:** Do NOT import `github.com/gofiber/fiber/v3`, `gorm.io/gorm`, or any `pkg/` package that depends on them (`pkg/response`, `pkg/gormscope`, `pkg/trx`, `pkg/contextutil`) in domain!
 
 ### 2. Layer 2: Usecase (`internal/modules/<domain>/usecase/`)
 Create `<entity>_usecase.go`:
@@ -49,10 +49,10 @@ Create `<entity>_repository.go`:
 - Query and persist using `<Entity>Model`, mapping results via `.ToDomain()` and `FromDomain()`.
 - Always chain `.WithContext(ctx)`.
 - Translate `gorm.ErrRecordNotFound` into `domain.Err<Entity>NotFound`.
-- In `List()`, first run `Count(&total)` then query with `.Scopes(params.Paginate())`.
+- In `List()`, build one filtered base query, `Count(&total)` on `base.Session(&gorm.Session{})`, then fetch with `.Scopes(gormscope.Sort(params, "created_at DESC", allowedSorts), gormscope.Paginate(params))` (see `.agents/rules/query-optimization.md`).
 
 ### 4. Layer 4: Delivery (`internal/modules/<domain>/delivery/`)
-Create `<entity>_dto.go` and `<entity>_handler.go`:
+Create `<entity>_dto.go`, `<entity>_handler.go`, and `<entity>_routes.go`:
 - Define Request DTOs with `validate:"..."` tags.
 - Define Response DTOs.
 - In handler methods:
@@ -61,7 +61,8 @@ Create `<entity>_dto.go` and `<entity>_handler.go`:
   3. Call usecase with `c.Context()`.
   4. Map errors: `errors.Is(err, domain.ErrX)` to status codes via `response.Fail(c, ...)`.
   5. Return response via `response.Success` or `response.SuccessWithMeta`.
-  6. Register static routes (e.g. `/lookup`) BEFORE parameterized routes (`/:id` or `/:slug`).
+  6. Handler constructor takes only the usecase: `New<Entity>Handler(uc *usecase.<Entity>Usecase) *<Entity>Handler`.
+- In `<entity>_routes.go`, define `RegisterRoutes(router fiber.Router, h *<Entity>Handler, authMw fiber.Handler)`; attach auth/role middlewares here and register static routes (e.g. `/lookup`) BEFORE parameterized routes (`/:id` or `/:slug`).
 
 ### 5. Layer 5: Database Migration (`migrations/`)
 Create SQL migration using `make migrate-create NAME=create_<entities>_table` (see `.agents/skills/db-migration/SKILL.md`):
@@ -73,5 +74,6 @@ Register the new module's DI dependencies in `SetupApp`:
 ```go
 <domain>Repo := <domain>infra.New<Entity>Repository(db)
 <domain>UC := <domain>usecase.New<Entity>Usecase(<domain>Repo, log)
-<domain>delivery.New<Entity>Handler(api, <domain>UC)
+<domain>Handler := <domain>delivery.New<Entity>Handler(<domain>UC)
+<domain>delivery.RegisterRoutes(api, <domain>Handler, authMw)
 ```

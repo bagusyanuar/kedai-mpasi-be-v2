@@ -50,7 +50,9 @@ func (h *OrderHandler) List(c fiber.Ctx) error {
         return response.Fail(c, fiber.StatusInternalServerError, "INTERNAL_ERROR", "failed to list orders")
     }
 
-    meta := response.NewMeta(params.Page, params.PerPage, total)
+    meta := response.NewMetaFromParams(params, total)
     return response.SuccessWithMeta(c, fiber.StatusOK, "", orders, meta)
 }
 ```
+
+`response.ParsePagination` returns `pagination.Params` (`pkg/pagination`). Pass it straight to the usecase and repository; it has no Fiber or GORM dependency.
